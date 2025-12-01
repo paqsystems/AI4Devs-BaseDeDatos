@@ -1,0 +1,2 @@
+-- Migration aplicada manualmente mediante migracion-completa-ejecutar.sql
+-- Todas las tablas, índices, constraints y triggers ya están creados en la base de datos.

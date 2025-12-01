@@ -1,8 +1,6 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// Schema Prisma para el nuevo diseño de base de datos
+// Basado en ERD.md y principios DDD
+// Actualizado: 2025-11-30
 
 generator client {
   provider      = "prisma-client-js"
@@ -14,26 +12,181 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Candidate {
-  id                Int               @id @default(autoincrement())
-  firstName         String            @db.VarChar(100)
-  lastName          String            @db.VarChar(100)
-  email             String            @unique @db.VarChar(255)
-  phone             String?           @db.VarChar(15)
-  address           String?           @db.VarChar(100)
-  educations        Education[]
-  workExperiences   WorkExperience[]
-  resumes           Resume[]
+// ============================================
+// AGGREGATE ROOT: Company
+// ============================================
+model Company {
+  id          Int        @id @default(autoincrement())
+  name        String     @db.VarChar(255)
+  description String?    @db.Text
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  employees   Employee[]
+  positions   Position[]
+
+  @@unique([name], name: "idx_company_name")
+  // Nota: idx_company_not_deleted se crea manualmente en SQL (índice parcial)
+  @@map("company")
 }
 
+// ============================================
+// ENTITY: Employee (pertenece a Company)
+// ============================================
+model Employee {
+  id        Int       @id @default(autoincrement())
+  companyId Int       @map("company_id")
+  name      String    @db.VarChar(255)
+  email     String    @db.VarChar(255)
+  role      String?   @db.VarChar(100)
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  interviews Interview[]
+
+  @@unique([email], name: "idx_employee_email")
+  @@unique([companyId, email], name: "idx_employee_company_email")
+  @@index([companyId], name: "idx_employee_company_id")
+  @@index([isActive], name: "idx_employee_is_active")
+  @@index([role], name: "idx_employee_role")
+  // Nota: idx_employee_company_active se crea manualmente en SQL (índice parcial)
+  @@map("employee")
+}
+
+// ============================================
+// VALUE OBJECT / CATALOG: InterviewType
+// ============================================
+model InterviewType {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique @db.VarChar(100)
+  description String?   @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  interviewSteps InterviewStep[]
+
+  // name ya es @unique, no necesita índice adicional
+  @@map("interview_type")
+}
+
+// ============================================
+// AGGREGATE ROOT: InterviewFlow
+// ============================================
+model InterviewFlow {
+  id          Int       @id @default(autoincrement())
+  description String?   @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  positions     Position[]
+  interviewSteps InterviewStep[]
+
+  @@map("interview_flow")
+}
+
+// ============================================
+// ENTITY: InterviewStep (pertenece a InterviewFlow)
+// ============================================
+model InterviewStep {
+  id              Int       @id @default(autoincrement())
+  interviewFlowId Int       @map("interview_flow_id")
+  interviewTypeId Int       @map("interview_type_id")
+  name            String    @db.VarChar(255)
+  orderIndex      Int       @map("order_index")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  interviewFlow InterviewFlow @relation(fields: [interviewFlowId], references: [id], onDelete: Cascade)
+  interviewType InterviewType  @relation(fields: [interviewTypeId], references: [id], onDelete: Restrict)
+  interviews     Interview[]
+
+  @@unique([interviewFlowId, orderIndex], name: "uq_interview_step_order")
+  @@index([interviewFlowId], name: "idx_interview_step_flow_id")
+  @@index([interviewTypeId], name: "idx_interview_step_type_id")
+  @@index([interviewFlowId, orderIndex], name: "idx_interview_step_order")
+  @@map("interview_step")
+}
+
+// ============================================
+// AGGREGATE ROOT: Position
+// ============================================
+model Position {
+  id                  Int       @id @default(autoincrement())
+  companyId           Int       @map("company_id")
+  interviewFlowId     Int       @map("interview_flow_id")
+  title               String    @db.VarChar(255)
+  description         String?   @db.Text
+  status              String    @default("draft") @db.VarChar(50)
+  isVisible           Boolean   @default(false) @map("is_visible")
+  location            String?   @db.VarChar(255)
+  jobDescription      String?   @db.Text @map("job_description")
+  requirements        String?   @db.Text
+  responsibilities    String?   @db.Text
+  salaryMin           Decimal?  @db.Decimal(10, 2) @map("salary_min")
+  salaryMax           Decimal?  @db.Decimal(10, 2) @map("salary_max")
+  employmentType      String?   @db.VarChar(50) @map("employment_type")
+  benefits            String?   @db.Text
+  companyDescription  String?   @db.Text @map("company_description")
+  applicationDeadline DateTime? @db.Date @map("application_deadline")
+  contactInfo         String?   @db.VarChar(255) @map("contact_info")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  deletedAt           DateTime? @map("deleted_at")
+
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  interviewFlow  InterviewFlow  @relation(fields: [interviewFlowId], references: [id], onDelete: Restrict)
+  applications   Application[]
+
+  @@index([companyId], name: "idx_position_company_id")
+  @@index([interviewFlowId], name: "idx_position_interview_flow_id")
+  @@index([status], name: "idx_position_status")
+  @@index([isVisible], name: "idx_position_is_visible")
+  @@index([status, isVisible], name: "idx_position_status_visible")
+  @@index([companyId, status], name: "idx_position_company_status")
+  // Nota: Los siguientes índices parciales se crean manualmente en SQL:
+  // idx_position_application_deadline, idx_position_location, idx_position_company_visible_status
+  @@index([employmentType], name: "idx_position_employment_type")
+  @@map("position")
+}
+
+// ============================================
+// ENTITY: Candidate (mantener estructura actual)
+// ============================================
+model Candidate {
+  id        Int       @id @default(autoincrement())
+  firstName String    @db.VarChar(100) @map("firstName")
+  lastName  String    @db.VarChar(100) @map("lastName")
+  email     String    @unique @db.VarChar(255)
+  phone     String?   @db.VarChar(15)
+  address   String?   @db.VarChar(100)
+  deletedAt DateTime? @map("deleted_at")
+
+  // Mantener relaciones existentes
+  educations        Education[]
+  workExperiences   WorkExperience[]
+  resumes          Resume[]
+  
+  // Nueva relación
+  applications     Application[]
+
+  @@map("candidate")
+}
+
+// ============================================
+// Tablas existentes (mantener)
+// ============================================
 model Education {
-  id            Int       @id @default(autoincrement())
-  institution   String    @db.VarChar(100)
-  title         String    @db.VarChar(250)
-  startDate     DateTime
-  endDate       DateTime?
-  candidateId   Int
-  candidate     Candidate @relation(fields: [candidateId], references: [id])
+  id          Int       @id @default(autoincrement())
+  institution String    @db.VarChar(100)
+  title       String    @db.VarChar(250)
+  startDate   DateTime  @map("startDate")
+  endDate     DateTime? @map("endDate")
+  candidateId Int       @map("candidateId")
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("education")
 }
 
 model WorkExperience {
@@ -41,17 +194,79 @@ model WorkExperience {
   company     String    @db.VarChar(100)
   position    String    @db.VarChar(100)
   description String?   @db.VarChar(200)
-  startDate   DateTime
-  endDate     DateTime?
-  candidateId Int
-  candidate   Candidate @relation(fields: [candidateId], references: [id])
+  startDate   DateTime  @map("startDate")
+  endDate     DateTime? @map("endDate")
+  candidateId Int       @map("candidateId")
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("work_experience")
 }
 
 model Resume {
   id          Int       @id @default(autoincrement())
-  filePath    String    @db.VarChar(500)
-  fileType    String    @db.VarChar(50)
-  uploadDate  DateTime
-  candidateId Int
-  candidate   Candidate @relation(fields: [candidateId], references: [id])
+  filePath    String    @db.VarChar(500) @map("filePath")
+  fileType    String    @db.VarChar(50) @map("fileType")
+  uploadDate  DateTime  @default(now()) @map("uploadDate")
+  candidateId Int       @map("candidateId")
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("resume")
+}
+
+// ============================================
+// AGGREGATE ROOT: Application
+// ============================================
+model Application {
+  id              Int       @id @default(autoincrement())
+  positionId      Int       @map("position_id")
+  candidateId     Int       @map("candidate_id")
+  applicationDate DateTime  @default(now()) @db.Date @map("application_date")
+  status          String    @default("pending") @db.VarChar(50)
+  notes           String?   @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  position  Position   @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  candidate Candidate  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  interviews Interview[]
+
+  @@unique([candidateId, positionId], name: "uq_application_candidate_position")
+  @@index([positionId], name: "idx_application_position_id")
+  @@index([candidateId], name: "idx_application_candidate_id")
+  @@index([status], name: "idx_application_status")
+  @@index([applicationDate], name: "idx_application_date")
+  @@index([positionId, status], name: "idx_application_position_status")
+  @@index([candidateId, status], name: "idx_application_candidate_status")
+  @@index([positionId, candidateId, applicationDate(sort: Desc)], name: "idx_application_position_candidate_date")
+  @@map("application")
+}
+
+// ============================================
+// ENTITY: Interview (pertenece a Application)
+// ============================================
+model Interview {
+  id              Int       @id @default(autoincrement())
+  applicationId   Int       @map("application_id")
+  interviewStepId Int       @map("interview_step_id")
+  employeeId      Int       @map("employee_id")
+  interviewDate   DateTime  @map("interview_date")
+  result          String?   @db.VarChar(50)
+  score           Int?
+  notes           String?   @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interviewStep InterviewStep @relation(fields: [interviewStepId], references: [id], onDelete: Restrict)
+  employee      Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId], name: "idx_interview_application_id")
+  @@index([interviewStepId], name: "idx_interview_step_id")
+  @@index([employeeId], name: "idx_interview_employee_id")
+  @@index([interviewDate], name: "idx_interview_date")
+  // Nota: idx_interview_result se crea manualmente en SQL (índice parcial)
+  @@index([applicationId, interviewStepId], name: "idx_interview_application_step")
+  @@index([applicationId, interviewDate(sort: Desc)], name: "idx_interview_application_date")
+  @@map("interview")
 }
